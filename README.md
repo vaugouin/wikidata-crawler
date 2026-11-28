@@ -664,6 +664,9 @@ dans son filtre d'items references, construit par pass2.
 d'entree, distinct de celui de pass2. Ces entites se materialisent alors depuis le dump,
 libelles et faits `CACHED_ENTITY_PROPERTIES` compris. Le fichier de pass2 n'est pas modifie,
 pour qu'on puisse toujours dire ce que les statements du run ont reellement reference.
+Depuis le 2026-11-28, la graine ajoute aussi les Qids de `T_WC_T2S_RECEPTION_LABEL`
+(concepts des etiquettes d'accueil critique, que rien ne reference et dont deux manquaient
+a V1) : cette source ne depend pas de V1 et survivra a sa suppression.
 
 **La graine est reconstruite a chaque run, et elle est ancree sur V1 seul.** Jamais sur la
 difference "dans V1, absent de V2" : cette difference s'auto-efface, puisqu'apres un import

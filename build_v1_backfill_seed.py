@@ -15,7 +15,8 @@ l'extension de ce filtre.
 
 DEUX REQUETES, ET C'EST TOUT LE SUJET.
 
-  * LA GRAINE est ancree sur V1 SEUL : tout ID_WIKIDATA de T_WC_WIKIDATA_ITEM_V1.
+  * LA GRAINE est ancree sur V1 : tout ID_WIKIDATA de T_WC_WIKIDATA_ITEM_V1, plus les
+    concepts de T_WC_T2S_RECEPTION_LABEL (voir SEED_SQL).
     Elle ne regarde pas ce que V2 contient deja.
   * LA MESURE (--report, et son jumeau lisible doc/sql/wikidata-v1-backfill-target-set.sql)
     est la difference : ce que V1 detient et que V2 n'a pas.
@@ -91,11 +92,24 @@ PROVENANCE_FILE_NAME = "v1_backfill_seed.json"
 # 700 000 identifiants (691 320 lignes francaises au 2026-09-19).
 DEFAULT_MIN_SEED_IDS = 100_000
 
-# La graine. Ancree sur V1 seul, toutes langues : la coupure emportera aussi les lignes
+# La graine. Ancree sur V1, toutes langues : la coupure emportera aussi les lignes
 # anglaises, et l'ecart de volume est marginal puisque V1 cree ses lignes par paires.
+#
+# Plus les concepts des etiquettes d'accueil critique (T_WC_T2S_RECEPTION_LABEL.ID_WIKIDATA,
+# ajoute le 2026-11-28 : 8 Qids comme "film culte" ou "echec au box-office"). Aucun film
+# ni aucune personne ne les reference, pass2 ne les voit donc jamais, et deux d'entre eux
+# (Q2165644, Q137399966) n'etaient pas dans V1 : sans cette union, la page de l'etiquette
+# n'avait ni libelle ni fait Wikidata. Cette source ne depend pas de V1, que l'on cesse de
+# solliciter : elle continuera de semer ces concepts quand V1 aura disparu. UNION (et non
+# UNION ALL) dedoublonne les six Qids deja presents dans V1.
 SEED_SQL = """
-SELECT DISTINCT ID_WIKIDATA
+SELECT ID_WIKIDATA
 FROM   T_WC_WIKIDATA_ITEM_V1
+WHERE  COALESCE(DELETED, 0) = 0
+  AND  ID_WIKIDATA LIKE 'Q%'
+UNION
+SELECT ID_WIKIDATA
+FROM   T_WC_T2S_RECEPTION_LABEL
 WHERE  COALESCE(DELETED, 0) = 0
   AND  ID_WIKIDATA LIKE 'Q%'
 """

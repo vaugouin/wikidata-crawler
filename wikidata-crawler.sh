@@ -36,6 +36,7 @@
 # The last line is "=== <process> exited with status N at <date> ===": the ops dashboard
 # of data-monitoring reads it (N > 0 = FAILED). `docker logs -f <name>` still works
 # while the container runs; `tail -f .../latest.log` works during and after.
+# Ctrl+C on either only closes the view: the container runs in its own session (setsid).
 # Usage: f_runlogged <process> <docker run arguments, without -d>
 f_runlogged() {
     local process="$1"; shift
@@ -50,7 +51,11 @@ f_runlogged() {
     {
         trap '' HUP
         echo "=== $process started $(date '+%Y-%m-%d %H:%M:%S') ==="
-        docker run -e PYTHONUNBUFFERED=1 "$@"
+        # setsid -w: the docker client gets its own session, away from the terminal that
+        # launched it. Attached (no -d), it forwards every signal to the container, so a
+        # Ctrl+C meant for `docker logs -f` reached it too: on 2026-11-28 the resume at
+        # step 104 died 35 s in, status 130. -w waits and keeps the exit status.
+        setsid -w docker run -e PYTHONUNBUFFERED=1 "$@"
         status=$?
         echo "=== $process exited with status $status at $(date '+%Y-%m-%d %H:%M:%S') ==="
     } >> "$log" 2>&1 < /dev/null &

@@ -246,6 +246,25 @@ echo "$LOT" > "$MARQUEUR"
 echo "=== $(date -u '+%Y-%m-%d %H:%M:%S UTC') : sauvegarde terminee pour le lot $LOT ==="
 
 # --------------------------------------------------------------------------
+# A LANCER ENSUITE, A LA MAIN (demande de Philippe du 2026-12-01). Les chargements
+# d'autres depots qui lisent les tables Wikidata et doivent repasser apres chaque
+# import. Ils ecrivent des tables T2S ou font de la DDL : c'est Philippe qui les
+# lance (runsqlvaugouindb.sh), pas ce script. Repris dans le message Discord.
+#   * migration-t2s-songs.sql (tmdb-movie-preprocess) : relit les chansons que le
+#     seed de l'etape 106 a fait entrer dans T_WC_WIKIDATA_ITEM (liens des sections
+#     musicales des pages Wikipedia) et relie films et series a leurs chansons.
+#     Rejouable : il reconstruit ses tables a chaque passage.
+# --------------------------------------------------------------------------
+A_LANCER_ENSUITE=(
+  "cd ~/docker/tmdb-movie-preprocess && git pull"
+  "~/docker/tools/runsqlvaugouindb.sh ~/docker/tmdb-movie-preprocess/doc/sql/migration-t2s-songs.sql"
+)
+echo "A lancer ensuite, a la main :"
+for COMMANDE in "${A_LANCER_ENSUITE[@]}"; do
+  echo "  $COMMANDE"
+done
+
+# --------------------------------------------------------------------------
 # NOTIFICATION DISCORD (demande de Philippe du 2026-11-08). C'est le moment qu'il
 # attend pour lancer ses campagnes d'evaluation : le run est fini ET la base est
 # copiee. Placee apres l'ecriture du marqueur, elle part donc une fois par lot.
@@ -258,7 +277,10 @@ echo "=== $(date -u '+%Y-%m-%d %H:%M:%S UTC') : sauvegarde terminee pour le lot 
 WEBHOOK_FICHIER="${DISCORD_WEBHOOK_FILE:-$STACK/.discord-webhook}"
 if [ -s "$WEBHOOK_FICHIER" ]; then
   WEBHOOK_URL=$(head -1 "$WEBHOOK_FICHIER" | tr -d '[:space:]')
-  MESSAGE="**wikidata-crawler termine, base sauvegardee.** Les evaluations peuvent partir.\\nLot : ${LOT}\\nFin du run : ${FIN:-?}\\nSauvegarde : ${FICHIER:-?} (${TAILLE:-?} octets)"
+  MESSAGE="**wikidata-crawler termine, base sauvegardee.** Les evaluations peuvent partir.\\nLot : ${LOT}\\nFin du run : ${FIN:-?}\\nSauvegarde : ${FICHIER:-?} (${TAILLE:-?} octets)\\nA lancer ensuite :"
+  for COMMANDE in "${A_LANCER_ENSUITE[@]}"; do
+    MESSAGE="${MESSAGE}\\n\`${COMMANDE}\`"
+  done
   # Les valeurs viennent de la sentinelle et de la sortie du script de sauvegarde :
   # on echappe les guillemets pour garder un JSON valide (les \n sont voulus).
   MESSAGE_JSON=$(printf '%s' "$MESSAGE" | sed -e 's/"/\\"/g')

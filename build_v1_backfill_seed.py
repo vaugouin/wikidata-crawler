@@ -102,6 +102,15 @@ DEFAULT_MIN_SEED_IDS = 100_000
 # n'avait ni libelle ni fait Wikidata. Cette source ne depend pas de V1, que l'on cesse de
 # solliciter : elle continuera de semer ces concepts quand V1 aura disparu. UNION (et non
 # UNION ALL) dedoublonne les six Qids deja presents dans V1.
+#
+# Plus les cibles des liens des sections musicales des pages Wikipedia de films et de series
+# (WIKIDATA-CRAWLER-037, 2026-12-01) : surtout des chansons, mais aussi des groupes, des labels et
+# des albums. Wikidata ne relie presque jamais un film aux chansons qu'il utilise (environ 230
+# declarations P942, P2550, P10664 sur des films), pass2 ne les voit donc pas : le 2026-12-01,
+# 17 478 cibles distinctes des pages anglaises de films n'etaient dans aucune table Wikidata
+# (check-songs-wikidata-coverage-20261201.txt, wikipedia-crawler). La passe item_cache leur donne
+# leur P31, qui separe chansons, singles, albums et groupes ; les personnes, films et series sont
+# exclus, ils ont leurs propres tables et une ligne ITEM en doublon n'y servirait a rien.
 SEED_SQL = """
 SELECT ID_WIKIDATA
 FROM   T_WC_WIKIDATA_ITEM_V1
@@ -112,6 +121,18 @@ SELECT ID_WIKIDATA
 FROM   T_WC_T2S_RECEPTION_LABEL
 WHERE  COALESCE(DELETED, 0) = 0
   AND  ID_WIKIDATA LIKE 'Q%'
+UNION
+SELECT DISTINCT l.TARGET_ID_WIKIDATA
+FROM   T_WC_WIKIPEDIA_PAGE_LANG_SECTION s
+JOIN   T_WC_WIKIPEDIA_PAGE_LANG_LINK l
+       ON l.ID_WIKIDATA = s.ID_WIKIDATA AND l.LANG = s.LANG AND l.SECTION_DISPLAY_ORDER = s.DISPLAY_ORDER
+WHERE  COALESCE(s.DELETED, 0) = 0 AND s.ITEM_TYPE IN ('movie', 'serie') AND s.LANG IN ('en', 'fr')
+  AND  LOWER(s.TITLE) REGEXP 'soundtrack|music|songs?|musique|bande originale|bande.son|chansons?'
+  AND  COALESCE(l.DELETED, 0) = 0 AND COALESCE(l.IS_DATE, 0) = 0 AND COALESCE(l.IS_REDLINK, 0) = 0
+  AND  l.TARGET_ID_WIKIDATA LIKE 'Q%'
+  AND  NOT EXISTS (SELECT 1 FROM T_WC_WIKIDATA_PERSON x WHERE x.ID_WIKIDATA = l.TARGET_ID_WIKIDATA)
+  AND  NOT EXISTS (SELECT 1 FROM T_WC_WIKIDATA_MOVIE  x WHERE x.ID_WIKIDATA = l.TARGET_ID_WIKIDATA)
+  AND  NOT EXISTS (SELECT 1 FROM T_WC_WIKIDATA_SERIE  x WHERE x.ID_WIKIDATA = l.TARGET_ID_WIKIDATA)
 """
 
 # La mesure. Jumelle de doc/sql/wikidata-v1-backfill-target-set.sql, qui est la version

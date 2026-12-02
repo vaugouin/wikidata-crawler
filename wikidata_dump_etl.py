@@ -106,6 +106,11 @@ P_FORM_OF_CREATIVE_WORK = "P7937"
 P_COORDINATE_LOCATION = "P625"
 P_PART_OF = "P361"
 P_HAS_PARTS = "P527"
+# WIKIDATA-CRAWLER-037: the performer of a song or single. Song items reach the cache through the
+# seed of the Wikipedia music-section links (build_v1_backfill_seed.py), and a song without its
+# performer cannot answer "films that use a Queen song" nor fill a song card. Added 2026-12-02
+# ahead of the monthly run, accepting its one 23 h replay of step 106.
+P_PERFORMER = "P175"
 # WIKIDATA-CRAWLER-031: P1476 "title", a monolingualtext (text + language), the one
 # monolingualtext property ingested. It lands in T_WC_WIKIDATA_STRING_VALUE with the text in
 # VALUE_STRING and the language in LANG_CODE (VALUE_TYPE 'string', WIKIDATA_DATATYPE
@@ -173,6 +178,7 @@ CACHED_ENTITY_PROPERTIES = (
     P_PART_OF,           # P361, the family an award category belongs to (-032, -071)
     P_HAS_PARTS,         # P527, the categories an award family lists (-032, -071)
     P_OFFICIAL_NAME,     # P1448, the official names of a place, dated (-035, SELENIUM-TMDB-019)
+    P_PERFORMER,         # P175, the performer of a song or single (-037, TMDB-MOVIE-PREPROCESS-077)
 )
 P_FORMATTER_URI_FOR_RDF = "P3303"
 
@@ -1759,6 +1765,12 @@ class WikidataDumpETL:
         LANG_CODE), Latin-script values only, and the first qualifiers of this emitter: P580 and
         P582 on P17, P131 and P1448 (emit_dates_of_cached_statement), time values only. The
         statements themselves and their identity do not change.
+
+        -037 adds P175 (performer), of the item type, so no branch changes either. Like P361 it
+        is emitted for every cached entity that carries it, in practice songs, singles and
+        albums. Its target is not cached by that fact: a performer who is a person in our tables
+        resolves to T_WC_T2S_PERSON; a band only cached elsewhere keeps its label, one that is
+        cached nowhere stays a bare Qid until something else caches it.
         """
         for property_id in CACHED_ENTITY_PROPERTIES:
             for claim in get_claim_list(doc, property_id):

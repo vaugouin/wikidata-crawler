@@ -81,7 +81,7 @@ Use it to explore, never to decide:
 ---
 
 **Last Updated**: 2026-12-02
-**Current Version**: 1.1.46
+**Current Version**: 1.1.47
 
 ## Backlog (Nestor second-brain)
 

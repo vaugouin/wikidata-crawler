@@ -457,7 +457,8 @@ def run() -> int:
     print("cached entity properties:")
     # WIKIDATA-CRAWLER-032: P361 and P527, the award family of a cached category (-071).
     # WIKIDATA-CRAWLER-035: P1448, the dated official names of a place (SELENIUM-TMDB-019).
-    for pid in ("P31", "P279", "P131", "P17", "P50", "P7937", "P625", "P361", "P527", "P1448"):
+    # WIKIDATA-CRAWLER-037: P175, the performer of a cached song (TMDB-MOVIE-PREPROCESS-077).
+    for pid in ("P31", "P279", "P131", "P17", "P50", "P7937", "P625", "P361", "P527", "P1448", "P175"):
         check(pid in etl.CACHED_ENTITY_PROPERTIES,
               f"{pid} is emitted for cached entities")
 

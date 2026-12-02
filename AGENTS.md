@@ -80,8 +80,8 @@ Use it to explore, never to decide:
 
 ---
 
-**Last Updated**: 2026-11-30
-**Current Version**: 1.1.45
+**Last Updated**: 2026-12-02
+**Current Version**: 1.1.46
 
 ## Backlog (Nestor second-brain)
 

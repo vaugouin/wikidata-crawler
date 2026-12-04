@@ -355,10 +355,20 @@ class WikidataCrawler:
         # descriptive one their policy requires — the same header the ETL passes
         # use (see wikidata_dump_etl.py).
         user_agent = os.environ.get("WIKIMEDIA_USER_AGENT", "").strip() or "python-httpx"
-        # No read timeout: Wikimedia can be very slow on a multi-GB download and
-        # individual chunk reads may take minutes. Connect timeout stays short.
-        timeout = httpx.Timeout(connect=30.0, read=None, write=None, pool=30.0)
+        # Read timeout = the longest wait for a single byte from the socket, not for
+        # a whole 8 MB chunk. It was None until 1.1.48 (WIKIDATA-CRAWLER-038): on
+        # 2026-12-02 the connection stayed open with no data from 14:45, 40 GB in,
+        # and step 101 hung 50 h until a manual docker stop. A slow server still
+        # trickles bytes; 300 s of total silence is a dead connection. The retry
+        # below then resumes from the .part file with a Range request.
+        read_timeout = float(os.environ.get("WIKIDATA_DOWNLOAD_READ_TIMEOUT", "").strip() or 300)
+        timeout = httpx.Timeout(connect=30.0, read=read_timeout, write=None, pool=30.0)
+        # Retries count consecutive failures WITHOUT progress: an attempt that added
+        # bytes resets the count, so a long download with a few stalls never runs
+        # out of retries, while a server that gives nothing still fails the step.
         max_retries = 20
+        retry_base = float(os.environ.get("WIKIDATA_DOWNLOAD_RETRY_BASE", "").strip() or 10)
+        progress_every = 10 * 1024 ** 3
 
         self.dump_file.parent.mkdir(parents=True, exist_ok=True)
         # Download to a .part file and rename on success, so an interrupted run
@@ -367,13 +377,22 @@ class WikidataCrawler:
         partial = self.dump_file.with_name(self.dump_file.name + ".part")
         print(f"101: downloading {self.dump_url}")
         print(f"101: User-Agent: {user_agent}")
+        print(f"101: read timeout {read_timeout:.0f}s (no byte for that long = stalled, resume)")
 
-        for attempt in range(max_retries + 1):
+        failures = 0
+        previous_size = -1
+        while True:
             downloaded = partial.stat().st_size if partial.exists() else 0
-            if attempt > 0:
-                wait = min(120, 10 * (2 ** (attempt - 1)))
-                print(f"101: retry {attempt}/{max_retries} in {wait}s (resuming at {downloaded:,} bytes)")
+            if previous_size >= 0:
+                if downloaded > previous_size:
+                    failures = 0
+                failures += 1
+                if failures > max_retries:
+                    break
+                wait = min(120, retry_base * (2 ** (failures - 1)))
+                print(f"101: retry {failures}/{max_retries} in {wait:.0f}s (resuming at {downloaded:,} bytes)")
                 time.sleep(wait)
+            previous_size = downloaded
 
             headers = {"User-Agent": user_agent}
             if downloaded:
@@ -387,8 +406,18 @@ class WikidataCrawler:
                         downloaded = 0
                     response.raise_for_status()
                     with partial.open("ab" if downloaded else "wb") as fh:
-                        for chunk in response.iter_bytes(chunk_size=8 * 1024 * 1024):
+                        size = downloaded
+                        next_report = (size // progress_every + 1) * progress_every
+                        # No chunk_size: httpx would hold up to 8 MB in memory until
+                        # the chunk is full, and a stall would drop that tail instead
+                        # of leaving it in the .part file. The file object buffers writes.
+                        for chunk in response.iter_bytes():
                             fh.write(chunk)
+                            size += len(chunk)
+                            if size >= next_report:
+                                # Lets the run log tell a live download from a stalled one.
+                                print(f"101: {size / 1024 ** 3:.0f} GB downloaded at {datetime.now(cp.paris_tz):%Y-%m-%d %H:%M}")
+                                next_report += progress_every
                 partial.replace(self.dump_file)
                 print(f"101: download complete ({self.dump_file.stat().st_size:,} bytes)")
                 return
@@ -403,10 +432,12 @@ class WikidataCrawler:
                     # 403/404 and friends will not fix themselves — fail fast.
                     raise
                 print(f"101: HTTP {status} from the dump server, will retry")
+            except httpx.ReadTimeout:
+                print(f"101: stalled, no data for {read_timeout:.0f}s, will resume")
             except (httpx.HTTPError, OSError) as exc:
                 print(f"101: download interrupted ({exc}), will retry")
 
-        raise RuntimeError(f"Dump download failed after {max_retries} retries: {self.dump_url}")
+        raise RuntimeError(f"Dump download failed after {max_retries} retries without progress: {self.dump_url}")
 
     def step_resolve_dump_source(self) -> None:
         if self.dump_file and self.dump_url:

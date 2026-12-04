@@ -119,6 +119,8 @@ Use these documents as the main references:
   (WIKIDATA-CRAWLER-024). Run: `python tests/test_entity_prune.py`
 - `tests/test_stop_request.py`: no-DB check of the stop request read between steps
   (WIKIDATA-CRAWLER-036), on fake steps. Run: `python tests/test_stop_request.py`
+- `tests/test_download_stall.py`: no-DB check of the step-101 stall recovery (WIKIDATA-CRAWLER-038),
+  against a local server that goes silent mid-transfer. Run: `python tests/test_download_stall.py`
 
 ### Documentation and scripts
 
@@ -595,7 +597,7 @@ Resuming only makes sense once whatever broke the previous run has been correcte
 - **`❌ MySQL Error: (2013, 'Lost connection to MySQL server during query')` after an ETL pass** — not fatal, but it means the pass's progress/status never reached `T_WC_SERVER_VARIABLE`. An ETL pass runs for ~20–33 h between two server-variable writes, so MariaDB closes the pooled connection on `wait_timeout` while pymysql still believes it is open. `citizenphil.f_getconnection()` now pings and reconnects before reusing a pooled connection; rebuild the image to pick it up.
 - **`403 Forbidden` on `dumps.wikimedia.org` at step `101`** — Wikimedia refuses requests carrying a default library User-Agent. Set `WIKIMEDIA_USER_AGENT` in `.env` to a descriptive value (`ToolName/version (URL; contact-email)`); the download sends it as required. If you rebuilt an old image, rebuild again — the header was missing from step `101` before this fix, even when the variable was set (the ETL passes always sent it, so the failure only showed up on the download).
 
-The step `101` download resumes with an HTTP `Range` request and retries up to 20 times with exponential backoff, writing to `<DUMP_FILE>.part` and renaming only on success — a dropped connection mid-download no longer costs the whole transfer, and never leaves a truncated file that a later run would mistake for a complete cached dump.
+The step `101` download resumes with an HTTP `Range` request and retries with exponential backoff, writing to `<DUMP_FILE>.part` and renaming only on success: a dropped connection mid-download no longer costs the whole transfer, and never leaves a truncated file that a later run would mistake for a complete cached dump. Since 1.1.48 (WIKIDATA-CRAWLER-038) a connection that stays open without sending a byte for 300 s (`WIKIDATA_DOWNLOAD_READ_TIMEOUT`) counts as stalled and is resumed the same way; before, step 101 could hang for days (2026-12-02: 50 h at 40 GB until a manual `docker stop`). The 20 retries count consecutive failures without progress, so a long download with a few stalls never runs out of them. The log prints a line every 10 GB, so a live download can be told from a stalled one.
 
 ## Why the reset is no longer the default
 

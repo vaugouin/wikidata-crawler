@@ -835,6 +835,8 @@ The table list comes from `TABLE_SPECS` in `load_staging_jsonl.py`, the same sou
 
 ## Sauvegarde de la base apres un run (`backup-after-run.sh`)
 
+**Since 2026-12-13 (DEPLOYMENT-021): one backup per batch, at the end of the chain.** The full dump is no longer made here. `tools/pv8-refresh-export.sh` makes it, with the Chroma archive, once the crawler, the `tmdb-movie-preprocess` run after it and the `embedding-update` pass after that have all finished; the demo server (ovh-pv8) reloads from that same dump. `backup-after-run.sh` now waits for `shared_data/pv8-refresh/ready.json` to name the batch, then writes the marker `.last-backup-batch` (which still gates the purge below) and sends the Discord message, so the message now means "batch processed end to end, database backed up". The safety net is `--dump`, the former behaviour: `run-if-new-dump.sh` calls it just before launching a new run, and it dumps at once only if the previous batch is still unmarked; if that dump fails, the new run does not start. The weekly Sunday 04:30 T2S backup is gone. What follows describes the dump `--dump` makes.
+
 The end of a run is the right moment for a full database backup: the target tables carry the current batch, step `114` has removed the previous batches' rows and step `115` has cleared their staging. The database is then in the cleanest, smallest state of the week, and nothing will touch it for another three or four days.
 
 That backup cannot be a step `116`. The backup script lives on the host, in `~/docker/tools/backupvaugouindb.sh`, which is not mounted into the crawler's container. The decision therefore stays on the host, where both are reachable.
@@ -856,7 +858,8 @@ That backup cannot be a step `116`. The backup script lives on the host, in `~/d
 By hand:
 
 ```bash
-./backup-after-run.sh              # sauvegarde si un run reussi l'attend
+./backup-after-run.sh              # marque le lot si sa sauvegarde de fin de chaine existe
+./backup-after-run.sh --dump       # dump complet tout de suite (le filet)
 ./backup-after-run.sh --wait       # attend la fin du conteneur en cours, puis sauvegarde
 ./backup-after-run.sh --force      # refait la sauvegarde d'un lot deja fait
 ./backup-after-run.sh --dry-run    # dit ce qu'il ferait, sans rien faire

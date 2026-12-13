@@ -58,7 +58,8 @@ Steps, resume rules and costs: README § "End-to-end workflow". What an agent mu
 - `run-if-new-dump.sh` must wipe `/shared` **from a container** (`docker run ... find /shared -mindepth 1 -delete`): the pass directories belong to root, a host `rm -rf` leaves them behind, and pass1 then silently reuses stale output. Do not "simplify" it to a host-side delete. Likewise `wikidata-crawler.sh` follows logs only on a TTY, so cron does not stay alive for days.
 - **Stopping a run (WIKIDATA-CRAWLER-036):** never advise a bare `docker stop` in the middle of a pass. `bash crawler-status.sh` says which step runs and what a stop costs; `bash stop-at-step-boundary.sh` stops between two steps (request file `/shared/STOP_AFTER_STEP`, read by the orchestrator from 1.1.33; log watch plus `docker stop` at the start of the next step for an older image). A stopped run leaves `/shared/stopped_run.json`, which keeps `run-if-new-dump.sh` from launching over it; the resume removes it. README § "Stopping a run between two steps".
 - `backup-after-run.sh` **verifies the backup itself** (exit code, `Backup failed!` / `Error:` in output, real `.gz` size): do not reduce it to trusting `backupvaugouindb.sh`'s exit code, the VPS copy can lag behind the `tools` repo. History in README § "Ce que fait le script appele".
-- `backup-after-run.sh` ends with the follow-up commands Philippe runs by hand after each import (array `A_LANCER_ENSUITE`, printed in the log and in the Discord message): today `migration-t2s-songs.sql` of tmdb-movie-preprocess, which relinks movies and series to the songs the step 106 seed brought in. Add any later post-import load there.
+- `backup-after-run.sh` ends with the follow-up commands Philippe runs by hand after each import (array `A_LANCER_ENSUITE`, printed in the log and in the Discord message). Empty since 2026-12-13: `migration-t2s-songs.sql` was replaced by process 77 of tmdb-movie-preprocess, and rerunning it would overwrite that process's tables. Add any later post-import load there.
+- **One backup per batch, at the end of the chain (2026-12-13, DEPLOYMENT-021):** the full dump comes from `tools/pv8-refresh-export.sh` after crawler, preprocess and embedding-update; `backup-after-run.sh` only recognizes it (`pv8-refresh/ready.json` names the batch), writes the marker and notifies. `--dump` is the safety net that `run-if-new-dump.sh` calls before a new run; do not remove it, a new run erases the sentinel and the batch would never be backed up.
 - Recursive CTEs on this schema: MariaDB types CTE columns from the non-recursive part alone, and with a multi-branch anchor (`root UNION root UNION recursion`) it keeps only the first branch, silently. Group the roots in a subquery (one anchor branch, one recursive branch), `CAST(... AS CHAR(50))` the id, and give every such query a floor value (842 classes under film, see README § V2 extensions).
 
 ## Rerun strategy (do not reset the target tables)
@@ -81,7 +82,7 @@ Use it to explore, never to decide:
 ---
 
 **Last Updated**: 2026-12-12
-**Current Version**: 1.1.57
+**Current Version**: 1.1.58
 
 ## Backlog (Nestor second-brain)
 

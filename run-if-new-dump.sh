@@ -15,9 +15,13 @@
 # inverse l'ordre : il verifie AVANT, et n'efface que s'il y a du neuf.
 #
 # CE QU'IL FAIT, dans cet ordre, et seulement si le dump est nouveau :
-#   0. sauvegarde la base si un run reussi l'attend (backup-after-run.sh), avant
-#      toute chose : si un nouveau run part, il va modifier la base pendant trois
-#      jours, et la sauvegarde de l'etat termine doit partir avant ;
+#   0. marque le lot precedent comme sauvegarde si sa sauvegarde de fin de chaine
+#      existe (backup-after-run.sh ; le dump lui-meme part de
+#      tools/pv8-refresh-export.sh depuis le 2026-12-13) ;
+#   0b. si le dump est nouveau et que le lot precedent n'a toujours pas de
+#      sauvegarde, en fait une complete tout de suite (backup-after-run.sh --dump) :
+#      le nouveau run va modifier la base pendant trois jours et effacer la
+#      sentinelle, la sauvegarde de fin de chaine de ce lot n'aurait plus lieu ;
 #   1. verifie, dans un conteneur jetable, sans telecharger un octet ;
 #   2. ecrit un nouvel IMPORT_BATCH_ID dans .env (l'ancien est sauvegarde) ;
 #   3. vide /home/debian/docker/shared_data/wikidata-crawler ;
@@ -163,17 +167,12 @@ if [ -n "$JOURNAL_RUN" ] && [ -f "$JOURNAL_RUN" ] \
 fi
 
 # --------------------------------------------------------------------------
-# SAUVEGARDE DE LA BASE, si un run reussi l'attend.
-# Placee ICI, avant la verification du dump, et ce n'est pas un detail d'ordre :
-# si le dump est nouveau, la suite de ce script efface le volume partage et lance
-# un run qui va modifier la base pendant trois jours. La sauvegarde de l'etat
-# termine doit donc partir avant, pas apres.
-#
-# Un echec de sauvegarde n'empeche pas le lancement : perdre une sauvegarde
-# hebdomadaire est moins grave que d'immobiliser la chaine derriere un script
-# casse. L'echec reste visible dans ce journal, et backup-after-run.sh
-# reessaiera au passage suivant puisqu'il n'ecrit son marqueur qu'en cas de
-# succes.
+# MARQUAGE DU LOT SAUVEGARDE, si sa sauvegarde de fin de chaine existe.
+# Depuis le 2026-12-13, le dump complet part de tools/pv8-refresh-export.sh, une
+# fois finis le crawler, le preprocess et l'embedding-update qui le suivent ;
+# backup-after-run.sh ne fait plus que reconnaitre ce dump, ecrire le marqueur
+# (condition de la purge ci-dessous) et prevenir sur Discord. Le filet, quand un
+# nouveau dump arrive avant cette sauvegarde, est plus bas, juste avant le depart.
 # --------------------------------------------------------------------------
 if [ -x "$STACK/backup-after-run.sh" ]; then
   if [ "$DRY_RUN" = "1" ]; then
@@ -290,6 +289,7 @@ BATCH="wikidata_full_$(date -u '+%Y%m%d_%H%M')"
 
 if [ "$DRY_RUN" = "1" ]; then
   echo "--dry-run : je m'arrete ici. J'aurais fait :"
+  echo "  backup-after-run.sh --dump (sans effet si le lot precedent est deja sauvegarde)"
   echo "  IMPORT_BATCH_ID=$BATCH dans $STACK/.env"
   echo "  vider $SHARED, soit :"
   echo "      le dump latest-all.json.bz2 (102 Go)"
@@ -302,6 +302,17 @@ if [ "$DRY_RUN" = "1" ]; then
   echo "  Contenu actuel :"
   ls -la "$SHARED" 2>/dev/null | tail -n +2 | sed 's/^/    /'
   exit 0
+fi
+
+# 1b. Le lot precedent doit etre sauvegarde avant que le nouveau run touche la
+#    base. Normalement c'est fait depuis longtemps (fin de chaine, un jour apres le
+#    run) et backup-after-run.sh sort sans rien faire. Sinon (chaine bloquee,
+#    export en echec), il fait un dump complet maintenant. S'il echoue, on ne part
+#    pas : un nouveau run effacerait la sentinelle, et ce lot ne serait jamais
+#    sauvegarde. Le passage suivant reessaiera.
+if [ -x "$STACK/backup-after-run.sh" ]; then
+  "$STACK/backup-after-run.sh" --dump \
+    || { echo "ERREUR : le lot precedent n'est pas sauvegarde et le dump de secours a echoue. Pas de depart."; exit 2; }
 fi
 
 # 2. Nouvel identifiant de batch. Sauvegarde datee du .env avant d'y toucher :

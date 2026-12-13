@@ -3,6 +3,28 @@
 # Sauvegarde complete de la base APRES un run reussi du crawler.
 # =============================================================================
 #
+# DEPUIS LE 2026-12-13 (decision de Philippe, DEPLOYMENT-021) : UNE SEULE
+# SAUVEGARDE PAR LOT, EN FIN DE CHAINE. Ce script ne fait plus le dump lui-meme.
+# Le dump complet part de tools/pv8-refresh-export.sh, une fois finis le crawler,
+# le tmdb-movie-preprocess qui le suit et l'embedding-update d'apres : la base
+# porte alors tout ce que le lot a produit, et le serveur de demo (ovh-pv8) se
+# recharge depuis ce meme dump. Avant, un lot donnait jusqu'a trois dumps : le
+# complet d'ici, le T2S de l'export, et le T2S du dimanche 04:30 (supprime).
+#
+# Ce que fait donc le passage normal : si pv8-refresh/ready.json nomme le lot de
+# la sentinelle, la sauvegarde de fin de chaine existe ; le script ecrit alors le
+# marqueur (qui autorise la purge des fichiers de travail dans
+# run-if-new-dump.sh), affiche les commandes a lancer ensuite et previent sur
+# Discord. Sinon il attend, sans rien faire.
+#
+# LE FILET, --dump : l'ancien comportement, un dump complet tout de suite.
+# run-if-new-dump.sh l'appelle juste avant de lancer un nouveau run si le lot
+# precedent n'est toujours pas sauvegarde (chaine bloquee, export en echec) : un
+# nouveau run modifie la base et efface la sentinelle, la sauvegarde de fin de
+# chaine de ce lot n'aurait alors plus jamais lieu.
+#
+# Ce qui suit decrit ce dump, valable pour --dump :
+#
 # POURQUOI ICI. Le bon moment pour sauvegarder la base, c'est quand le crawler
 # vient de finir : les tables cibles portent le lot courant, l'etape 114 a retire
 # les lignes des lots precedents et l'etape 115 a vide le staging de ses anciens
@@ -50,9 +72,10 @@
 # suivant efface le volume partage. Un echec silencieux est ainsi impossible.
 #
 # USAGE
-#   ./backup-after-run.sh              # sauvegarde si un run reussi l'attend
+#   ./backup-after-run.sh              # marque le lot si sa sauvegarde de fin de chaine existe
+#   ./backup-after-run.sh --dump       # dump complet tout de suite (le filet)
 #   ./backup-after-run.sh --wait       # attend d'abord la fin du conteneur en cours
-#   ./backup-after-run.sh --force      # sauvegarde meme si ce lot l'a deja ete
+#   ./backup-after-run.sh --force      # refait meme si ce lot est deja marque
 #   ./backup-after-run.sh --dry-run    # dit ce qu'il ferait, sans rien faire
 #
 # APPEL AUTOMATIQUE. run-if-new-dump.sh l'appelle a chaque passage horaire, avant
@@ -92,11 +115,13 @@ SCRIPT_SAUVEGARDE="${BACKUP_SCRIPT:-/home/debian/docker/tools/backupvaugouindb.s
 TAILLE_MINIMALE="${TAILLE_MINIMALE:-1048576}"
 
 ATTENDRE=0
+DUMP=0
 FORCER=0
 DRY_RUN=0
 for argument in "$@"; do
   case "$argument" in
     --wait)    ATTENDRE=1 ;;
+    --dump)    DUMP=1 ;;
     --force)   FORCER=1 ;;
     --dry-run) DRY_RUN=1 ;;
     *) echo "ERREUR : argument inconnu '$argument'. Voir l'en-tete du script."; exit 2 ;;
@@ -179,7 +204,30 @@ if [ "$LOT" = "$DEJA_FAIT" ] && [ "$FORCER" = "0" ]; then
 fi
 
 # --------------------------------------------------------------------------
-# Sauvegarde.
+# Passage normal : la sauvegarde de fin de chaine de ce lot existe-t-elle ?
+# tools/pv8-refresh-export.sh ecrit ready.json en dernier, une fois le dump
+# complet et l'archive Chroma verifies : sa presence pour ce lot suffit.
+# --------------------------------------------------------------------------
+EXPORT_PRET="${PV8_READY_JSON:-/home/debian/docker/shared_data/pv8-refresh/ready.json}"
+if [ "$DUMP" = "0" ]; then
+  LOT_EXPORTE=$(sed -nE 's/.*"batch"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$EXPORT_PRET" 2>/dev/null | head -1)
+  if [ "$LOT_EXPORTE" != "$LOT" ]; then
+    echo "Lot $LOT : sauvegarde de fin de chaine pas encore faite (ready.json : '${LOT_EXPORTE:-absent}'). On attend."
+    exit 0
+  fi
+  FICHIER=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); f=[x for x in d["files"] if x["kind"]=="dump"][0]; print(f["name"]); print(f["bytes"])' "$EXPORT_PRET" 2>/dev/null)
+  TAILLE=$(printf '%s\n' "$FICHIER" | sed -n 2p)
+  FICHIER=$(printf '%s\n' "$FICHIER" | sed -n 1p)
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "--dry-run : le lot $LOT a sa sauvegarde de fin de chaine (${FICHIER:-?}). J'ecrirais '$LOT' dans $MARQUEUR."
+    exit 0
+  fi
+  echo "$LOT" > "$MARQUEUR"
+  echo "=== $(date -u '+%Y-%m-%d %H:%M:%S UTC') : lot $LOT sauvegarde en fin de chaine (${FICHIER:-?}, ${TAILLE:-?} octets) ==="
+else
+
+# --------------------------------------------------------------------------
+# --dump : sauvegarde complete tout de suite.
 # --------------------------------------------------------------------------
 if [ ! -f "$SCRIPT_SAUVEGARDE" ]; then
   echo "ERREUR : script de sauvegarde introuvable : $SCRIPT_SAUVEGARDE"
@@ -244,25 +292,25 @@ fi
 
 echo "$LOT" > "$MARQUEUR"
 echo "=== $(date -u '+%Y-%m-%d %H:%M:%S UTC') : sauvegarde terminee pour le lot $LOT ==="
+fi
 
 # --------------------------------------------------------------------------
 # A LANCER ENSUITE, A LA MAIN (demande de Philippe du 2026-12-01). Les chargements
 # d'autres depots qui lisent les tables Wikidata et doivent repasser apres chaque
-# import. Ils ecrivent des tables T2S ou font de la DDL : c'est Philippe qui les
-# lance (runsqlvaugouindb.sh), pas ce script. Repris dans le message Discord.
-#   * migration-t2s-songs.sql (tmdb-movie-preprocess) : relit les chansons que le
-#     seed de l'etape 106 a fait entrer dans T_WC_WIKIDATA_ITEM (liens des sections
-#     musicales des pages Wikipedia) et relie films et series a leurs chansons.
-#     Rejouable : il reconstruit ses tables a chaque passage.
+# import, quand ils ecrivent des tables T2S ou font de la DDL : c'est Philippe qui
+# les lance (runsqlvaugouindb.sh), pas ce script. Repris dans le message Discord.
+# Vide depuis le 2026-12-13 : migration-t2s-songs.sql, seul inscrit, est remplace
+# par le process 77 de tmdb-movie-preprocess, qui tourne a chaque run de 01:00 et
+# donc avant la sauvegarde de fin de chaine. Le relancer a la main ecraserait les
+# tables du process 77 avec l'ancien chargement, sans les interpretes.
 # --------------------------------------------------------------------------
-A_LANCER_ENSUITE=(
-  "cd ~/docker/tmdb-movie-preprocess && git pull"
-  "~/docker/tools/runsqlvaugouindb.sh ~/docker/tmdb-movie-preprocess/doc/sql/migration-t2s-songs.sql"
-)
-echo "A lancer ensuite, a la main :"
-for COMMANDE in "${A_LANCER_ENSUITE[@]}"; do
-  echo "  $COMMANDE"
-done
+A_LANCER_ENSUITE=()
+if [ "${#A_LANCER_ENSUITE[@]}" -gt 0 ]; then
+  echo "A lancer ensuite, a la main :"
+  for COMMANDE in "${A_LANCER_ENSUITE[@]}"; do
+    echo "  $COMMANDE"
+  done
+fi
 
 # --------------------------------------------------------------------------
 # NOTIFICATION DISCORD (demande de Philippe du 2026-11-08). C'est le moment qu'il
@@ -277,10 +325,13 @@ done
 WEBHOOK_FICHIER="${DISCORD_WEBHOOK_FILE:-$STACK/.discord-webhook}"
 if [ -s "$WEBHOOK_FICHIER" ]; then
   WEBHOOK_URL=$(head -1 "$WEBHOOK_FICHIER" | tr -d '[:space:]')
-  MESSAGE="**wikidata-crawler termine, base sauvegardee.** Les evaluations peuvent partir.\\nLot : ${LOT}\\nFin du run : ${FIN:-?}\\nSauvegarde : ${FICHIER:-?} (${TAILLE:-?} octets)\\nA lancer ensuite :"
-  for COMMANDE in "${A_LANCER_ENSUITE[@]}"; do
-    MESSAGE="${MESSAGE}\\n\`${COMMANDE}\`"
-  done
+  MESSAGE="**Lot Wikidata traite de bout en bout, base sauvegardee.** Les evaluations peuvent partir.\\nLot : ${LOT}\\nFin du run : ${FIN:-?}\\nSauvegarde : ${FICHIER:-?} (${TAILLE:-?} octets)"
+  if [ "${#A_LANCER_ENSUITE[@]}" -gt 0 ]; then
+    MESSAGE="${MESSAGE}\\nA lancer ensuite :"
+    for COMMANDE in "${A_LANCER_ENSUITE[@]}"; do
+      MESSAGE="${MESSAGE}\\n\`${COMMANDE}\`"
+    done
+  fi
   # Les valeurs viennent de la sentinelle et de la sortie du script de sauvegarde :
   # on echappe les guillemets pour garder un JSON valide (les \n sont voulus).
   MESSAGE_JSON=$(printf '%s' "$MESSAGE" | sed -e 's/"/\\"/g')

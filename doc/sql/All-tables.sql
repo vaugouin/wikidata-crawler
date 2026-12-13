@@ -4582,9 +4582,17 @@ CREATE TABLE `T_WC_T2S_CASTING_STATUS` (
 /*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `T_WC_T2S_CHARACTER` (
   `ID_CHARACTER` int(11) NOT NULL AUTO_INCREMENT,
-  `CAST_CHARACTER` varchar(600) DEFAULT NULL,
+  `CHARACTER_UID` varchar(120) DEFAULT NULL COMMENT 'Identity that never changes: wd:<Q-id of the main Wikidata item>, or tmdb:<ID_T2S_COLLECTION>:<name key>',
+  `CHARACTER_NAME` varchar(250) DEFAULT NULL COMMENT 'English name: Wikidata label, else the multilingual or French label',
+  `CHARACTER_NAME_FR` varchar(250) DEFAULT NULL COMMENT 'French name: Wikidata French label, else CHARACTER_NAME',
   `ID_WIKIDATA` varchar(50) DEFAULT NULL,
   `WIKIDATA_NAME` varchar(250) DEFAULT NULL,
+  `OVERVIEW` mediumtext DEFAULT NULL COMMENT 'Wikidata English description',
+  `OVERVIEW_FR` mediumtext DEFAULT NULL COMMENT 'Wikidata French description',
+  `CHARACTER_SOURCE` varchar(20) DEFAULT NULL COMMENT 'wikidata: a Wikidata item. tmdb: a name TMDb repeats inside a collection',
+  `IS_REAL_PERSON` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 when the character is a real person portrayed (Napoleon, Charlotte Corday)',
+  `ID_PERSON` int(11) DEFAULT NULL COMMENT 'The T2S person portrayed, when IS_REAL_PERSON = 1 and the person is in T_WC_T2S_PERSON',
+  `ID_T2S_COLLECTION` int(11) DEFAULT NULL COMMENT 'Scope of a tmdb character: the collection inside which the name is one character',
   `DELETED` int(5) DEFAULT NULL,
   `TIM_CREDITS_DOWNLOADED` datetime DEFAULT NULL,
   `DISPLAY_ORDER` int(5) DEFAULT NULL,
@@ -4598,18 +4606,19 @@ CREATE TABLE `T_WC_T2S_CHARACTER` (
   `MOVIE_COUNT` int(11) DEFAULT NULL,
   `SERIE_COUNT` int(11) DEFAULT NULL,
   `PERSON_COUNT` int(11) DEFAULT NULL,
+  `ITEM_COUNT` int(11) DEFAULT NULL COMMENT 'Number of Wikidata items folded into this character',
+  `IS_RESOLVABLE` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 when at least one name of the character resolves (T_WC_T2S_CHARACTER_ALIAS.IS_RESOLVABLE): the characters a question may be answered by, and the only ones embedded',
   `IMDB_RATING` double DEFAULT NULL,
   `IMDB_RATING_WEIGHTED` double DEFAULT NULL,
   `POPULARITY` double DEFAULT NULL,
-  `CAST_CHARACTER_NORM` varchar(600) GENERATED ALWAYS AS (trim(regexp_replace(lcase(regexp_replace(`CAST_CHARACTER`,'[^[:alnum:] ]',' ')),' +',' '))) STORED,
-  `CAST_CHARACTER_KEY` varchar(600) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `TIM_WIKIDATA_COMPLETED` datetime DEFAULT NULL,
   `WIKIPEDIA_MAIN_IMAGE_URL` varchar(1000) DEFAULT NULL,
   `WIKIPEDIA_MAIN_IMAGE_URL_FR` varchar(1000) DEFAULT NULL,
+  `CHARACTER_NAME_NORM` varchar(255) GENERATED ALWAYS AS (lcase(regexp_replace(regexp_replace(`CHARACTER_NAME`,'[^[:alnum:] ]',' '),' +',' '))) STORED,
+  `CHARACTER_NAME_KEY` varchar(255) GENERATED ALWAYS AS (replace(`CHARACTER_NAME_NORM`,' ','')) STORED,
   PRIMARY KEY (`ID_CHARACTER`),
-  UNIQUE KEY `uq_t2s_character_cast_character_key` (`CAST_CHARACTER_KEY`),
-  KEY `CAST_CHARACTER` (`CAST_CHARACTER`),
-  KEY `ID_WIKIDATA` (`ID_WIKIDATA`),
+  UNIQUE KEY `UK_T2S_CHARACTER_UID` (`CHARACTER_UID`),
+  UNIQUE KEY `UK_T2S_CHARACTER_ID_WIKIDATA` (`ID_WIKIDATA`),
   KEY `PROFILE_PATH` (`PROFILE_PATH`),
   KEY `POPULARITY` (`POPULARITY`),
   KEY `TIM_CREDITS_DOWNLOADED` (`TIM_CREDITS_DOWNLOADED`),
@@ -4620,8 +4629,6 @@ CREATE TABLE `T_WC_T2S_CHARACTER` (
   KEY `MOVIE_COUNT` (`MOVIE_COUNT`),
   KEY `SERIE_COUNT` (`SERIE_COUNT`),
   KEY `PERSON_COUNT` (`PERSON_COUNT`),
-  KEY `IDX_T2S_CAST_CHARACTER_KEY` (`CAST_CHARACTER_KEY`),
-  KEY `IDX_T2S_CAST_CHARACTER_NORM` (`CAST_CHARACTER_NORM`),
   KEY `DISPLAY_ORDER` (`DISPLAY_ORDER`),
   KEY `ID_CREATOR` (`ID_CREATOR`),
   KEY `ID_OWNER` (`ID_OWNER`),
@@ -4630,7 +4637,67 @@ CREATE TABLE `T_WC_T2S_CHARACTER` (
   KEY `IMDB_RATING` (`IMDB_RATING`),
   KEY `IMDB_RATING_WEIGHTED` (`IMDB_RATING_WEIGHTED`),
   KEY `TIM_WIKIDATA_COMPLETED` (`TIM_WIKIDATA_COMPLETED`),
-  FULLTEXT KEY `ft_cast_character_norm` (`CAST_CHARACTER_NORM`)
+  KEY `CHARACTER_NAME` (`CHARACTER_NAME`),
+  KEY `CHARACTER_NAME_FR` (`CHARACTER_NAME_FR`),
+  KEY `CHARACTER_SOURCE` (`CHARACTER_SOURCE`),
+  KEY `IS_REAL_PERSON` (`IS_REAL_PERSON`),
+  KEY `IS_RESOLVABLE` (`IS_RESOLVABLE`),
+  KEY `ID_PERSON` (`ID_PERSON`),
+  KEY `ID_T2S_COLLECTION` (`ID_T2S_COLLECTION`),
+  KEY `IDX_T2S_CHARACTER_NAME_NORM` (`CHARACTER_NAME_NORM`),
+  KEY `IDX_T2S_CHARACTER_NAME_KEY` (`CHARACTER_NAME_KEY`),
+  FULLTEXT KEY `ft_character_name_norm` (`CHARACTER_NAME_NORM`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `T_WC_T2S_CHARACTER_ALIAS` (
+  `ID_ROW` int(11) NOT NULL AUTO_INCREMENT,
+  `ID_CHARACTER` int(11) NOT NULL,
+  `ALIAS_NAME` varchar(250) NOT NULL COMMENT 'A name of the character',
+  `ALIAS_LANGUAGE` varchar(5) NOT NULL DEFAULT 'en' COMMENT 'en, fr, or xx for a TMDb spelling, which carries no language',
+  `ALIAS_SOURCE` varchar(20) NOT NULL DEFAULT 'label' COMMENT 'label: Wikidata label of the main item. alias: Wikidata alias. version: label of a folded item. tmdb: spelling of a TMDb credit of the character',
+  `CREDIT_WORK_COUNT` int(11) NOT NULL DEFAULT 0 COMMENT 'T2S works with a cast credit spelled exactly so, whoever the character',
+  `LINKED_WORK_COUNT` int(11) NOT NULL DEFAULT 0 COMMENT 'Of those works, the ones where the credit spelled so is a link of this character',
+  `IS_RESOLVABLE` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 when a question naming this alias may be answered by the character: no better-known character bears it, and the character has enough works against the unrelated credits spelled so',
+  `CHARACTER_WORK_COUNT` int(11) NOT NULL DEFAULT 0 COMMENT 'Works of the character, copied here so that the names of the best-known character come first among candidates',
+  `DELETED` int(5) DEFAULT NULL,
+  `DAT_CREAT` date DEFAULT NULL,
+  `TIM_UPDATED` datetime DEFAULT NULL,
+  `ALIAS_NAME_NORM` varchar(255) GENERATED ALWAYS AS (lcase(regexp_replace(regexp_replace(`ALIAS_NAME`,'[^[:alnum:] ]',' '),' +',' '))) STORED,
+  `ALIAS_NAME_KEY` varchar(255) GENERATED ALWAYS AS (replace(`ALIAS_NAME_NORM`,' ','')) STORED,
+  `RESOLVE_NAME_NORM` varchar(255) GENERATED ALWAYS AS (case when `IS_RESOLVABLE` = 1 then lcase(regexp_replace(regexp_replace(`ALIAS_NAME`,'[^[:alnum:] ]',' '),' +',' ')) end) STORED COMMENT 'The normalised name when the alias resolves, NULL otherwise: the column a name lexicon is built on, so that it holds the resolvable names and no other',
+  `RESOLVE_NAME_KEY` varchar(255) GENERATED ALWAYS AS (replace(`RESOLVE_NAME_NORM`,' ','')) STORED,
+  PRIMARY KEY (`ID_ROW`),
+  UNIQUE KEY `UK_T2S_CHARACTER_ALIAS` (`ID_CHARACTER`,`ALIAS_NAME`,`ALIAS_LANGUAGE`),
+  KEY `ALIAS_NAME` (`ALIAS_NAME`),
+  KEY `IS_RESOLVABLE` (`IS_RESOLVABLE`,`DELETED`),
+  KEY `IDX_T2S_CHARACTER_ALIAS_NORM` (`ALIAS_NAME_NORM`),
+  KEY `IDX_T2S_CHARACTER_ALIAS_KEY` (`ALIAS_NAME_KEY`),
+  KEY `IDX_T2S_CHARACTER_RESOLVE_NORM` (`RESOLVE_NAME_NORM`),
+  KEY `IDX_T2S_CHARACTER_RESOLVE_KEY` (`RESOLVE_NAME_KEY`),
+  KEY `ID_CHARACTER` (`ID_CHARACTER`),
+  KEY `DELETED` (`DELETED`),
+  FULLTEXT KEY `ft_character_alias_norm` (`ALIAS_NAME_NORM`),
+  FULLTEXT KEY `ft_character_resolve_norm` (`RESOLVE_NAME_NORM`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `T_WC_T2S_CHARACTER_ITEM` (
+  `ID_ROW` int(11) NOT NULL AUTO_INCREMENT,
+  `ID_CHARACTER` int(11) NOT NULL,
+  `ID_WIKIDATA` varchar(50) NOT NULL COMMENT 'A Wikidata item that is this character: the main item or a version folded into it',
+  `IS_MAIN` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 for the item whose Q-id is the identity of the character',
+  `ITEM_NAME` varchar(250) DEFAULT NULL COMMENT 'English label of the item',
+  `WORK_COUNT` int(11) DEFAULT NULL COMMENT 'T2S works Wikidata ties to this item',
+  `DELETED` int(5) DEFAULT NULL,
+  `DAT_CREAT` date DEFAULT NULL,
+  `TIM_UPDATED` datetime DEFAULT NULL,
+  PRIMARY KEY (`ID_ROW`),
+  UNIQUE KEY `UK_T2S_CHARACTER_ITEM` (`ID_WIKIDATA`),
+  KEY `ID_CHARACTER` (`ID_CHARACTER`),
+  KEY `DELETED` (`DELETED`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -4707,6 +4774,25 @@ CREATE TABLE `T_WC_T2S_COLLECTION` (
   KEY `IDX_T2S_COLLECTION_NAME_KEY` (`COLLECTION_NAME_KEY`),
   KEY `BACKDROP_PATH` (`BACKDROP_PATH`),
   FULLTEXT KEY `ft_collection_name_norm` (`COLLECTION_NAME_NORM`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `T_WC_T2S_COLLECTION_IMAGE` (
+  `ID_ROW` int(11) NOT NULL,
+  `ID_COLLECTION` int(11) NOT NULL,
+  `DELETED` int(5) DEFAULT NULL,
+  `DISPLAY_ORDER` int(5) DEFAULT NULL,
+  `TYPE_IMAGE` varchar(20) DEFAULT NULL,
+  `LANG` varchar(2) DEFAULT NULL,
+  `IMAGE_PATH` varchar(200) DEFAULT NULL,
+  `ASPECT_RATIO` double DEFAULT NULL,
+  `WIDTH` int(5) DEFAULT NULL,
+  `HEIGHT` int(5) DEFAULT NULL,
+  `VOTE_AVERAGE` double DEFAULT NULL,
+  `VOTE_COUNT` int(5) DEFAULT NULL,
+  PRIMARY KEY (`ID_ROW`),
+  KEY `ID_COLLECTION` (`ID_COLLECTION`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -5964,6 +6050,11 @@ CREATE TABLE `T_WC_T2S_MOVIE_CHARACTER` (
   `ID_ROW` int(11) NOT NULL AUTO_INCREMENT,
   `ID_MOVIE` int(11) NOT NULL,
   `ID_CHARACTER` int(11) NOT NULL,
+  `CHARACTER_NAME` varchar(250) DEFAULT NULL COMMENT 'English name of the character, copied from T_WC_T2S_CHARACTER so that a query filters on the name without a join',
+  `ID_PERSON` int(11) NOT NULL DEFAULT 0 COMMENT 'T2S person who plays the character in this movie, 0 when no actor is known',
+  `LINK_SOURCE` varchar(20) NOT NULL DEFAULT 'role' COMMENT 'role: Wikidata names work, actor and character. credit: Wikidata names the work, the actor comes from the TMDb credit. spelling: TMDb credit under a spelling proper to the character. work: Wikidata names the work, no actor found',
+  `IS_VOICE` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 for a voice role (Wikidata voice actor, or a TMDb credit marked voice)',
+  `CAST_CHARACTER` varchar(600) DEFAULT NULL COMMENT 'The TMDb credit string of that person in that movie, when there is one',
   `DELETED` int(5) DEFAULT NULL,
   `DISPLAY_ORDER` int(5) DEFAULT NULL,
   `ID_CREATOR` int(5) DEFAULT NULL,
@@ -5972,6 +6063,7 @@ CREATE TABLE `T_WC_T2S_MOVIE_CHARACTER` (
   `TIM_UPDATED` datetime DEFAULT NULL,
   `ID_USER_UPDATED` int(5) DEFAULT NULL,
   PRIMARY KEY (`ID_ROW`),
+  UNIQUE KEY `UK_T2S_MOVIE_CHARACTER` (`ID_MOVIE`,`ID_CHARACTER`,`ID_PERSON`),
   KEY `ID_MOVIE` (`ID_MOVIE`),
   KEY `ID_CHARACTER` (`ID_CHARACTER`),
   KEY `DELETED` (`DELETED`),
@@ -5980,7 +6072,11 @@ CREATE TABLE `T_WC_T2S_MOVIE_CHARACTER` (
   KEY `ID_CREATOR` (`ID_CREATOR`),
   KEY `ID_USER_UPDATED` (`ID_USER_UPDATED`),
   KEY `TIM_UPDATED` (`TIM_UPDATED`),
-  KEY `DAT_CREAT` (`DAT_CREAT`)
+  KEY `DAT_CREAT` (`DAT_CREAT`),
+  KEY `IDX_T2S_MOVIE_CHARACTER_CHARACTER` (`ID_CHARACTER`,`DELETED`,`ID_MOVIE`),
+  KEY `IDX_T2S_MOVIE_CHARACTER_NAME` (`CHARACTER_NAME`,`ID_MOVIE`),
+  KEY `IDX_T2S_MOVIE_CHARACTER_PERSON` (`ID_PERSON`,`ID_CHARACTER`),
+  KEY `LINK_SOURCE` (`LINK_SOURCE`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -7026,6 +7122,12 @@ CREATE TABLE `T_WC_T2S_PERSON_CHARACTER` (
   `ID_ROW` int(11) NOT NULL AUTO_INCREMENT,
   `ID_PERSON` int(11) NOT NULL,
   `ID_CHARACTER` int(11) NOT NULL,
+  `CHARACTER_NAME` varchar(250) DEFAULT NULL COMMENT 'English name of the character, copied from T_WC_T2S_CHARACTER so that a query filters on the name without a join',
+  `MOVIE_COUNT` int(11) NOT NULL DEFAULT 0 COMMENT 'Movies in which the person plays the character',
+  `SERIE_COUNT` int(11) NOT NULL DEFAULT 0 COMMENT 'Series in which the person plays the character',
+  `FIRST_YEAR` int(11) DEFAULT NULL COMMENT 'Year of the first work (release, or first air date of a series)',
+  `LAST_YEAR` int(11) DEFAULT NULL COMMENT 'Year of the last work',
+  `IS_VOICE_ONLY` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 when every role of the person as this character is a voice role',
   `DELETED` int(5) DEFAULT NULL,
   `DISPLAY_ORDER` int(5) DEFAULT NULL,
   `ID_CREATOR` int(5) DEFAULT NULL,
@@ -7034,6 +7136,7 @@ CREATE TABLE `T_WC_T2S_PERSON_CHARACTER` (
   `TIM_UPDATED` datetime DEFAULT NULL,
   `ID_USER_UPDATED` int(5) DEFAULT NULL,
   PRIMARY KEY (`ID_ROW`),
+  UNIQUE KEY `UK_T2S_PERSON_CHARACTER` (`ID_PERSON`,`ID_CHARACTER`),
   KEY `ID_PERSON` (`ID_PERSON`),
   KEY `ID_CHARACTER` (`ID_CHARACTER`),
   KEY `DELETED` (`DELETED`),
@@ -7042,7 +7145,9 @@ CREATE TABLE `T_WC_T2S_PERSON_CHARACTER` (
   KEY `ID_CREATOR` (`ID_CREATOR`),
   KEY `ID_USER_UPDATED` (`ID_USER_UPDATED`),
   KEY `TIM_UPDATED` (`TIM_UPDATED`),
-  KEY `DAT_CREAT` (`DAT_CREAT`)
+  KEY `DAT_CREAT` (`DAT_CREAT`),
+  KEY `IDX_T2S_PERSON_CHARACTER_CHARACTER` (`ID_CHARACTER`,`DELETED`,`ID_PERSON`),
+  KEY `IDX_T2S_PERSON_CHARACTER_NAME` (`CHARACTER_NAME`,`ID_PERSON`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -7708,6 +7813,11 @@ CREATE TABLE `T_WC_T2S_SERIE_CHARACTER` (
   `ID_ROW` int(11) NOT NULL AUTO_INCREMENT,
   `ID_SERIE` int(11) NOT NULL,
   `ID_CHARACTER` int(11) NOT NULL,
+  `CHARACTER_NAME` varchar(250) DEFAULT NULL COMMENT 'English name of the character, copied from T_WC_T2S_CHARACTER so that a query filters on the name without a join',
+  `ID_PERSON` int(11) NOT NULL DEFAULT 0 COMMENT 'T2S person who plays the character in this series, 0 when no actor is known',
+  `LINK_SOURCE` varchar(20) NOT NULL DEFAULT 'role' COMMENT 'role: Wikidata names work, actor and character. credit: Wikidata names the work, the actor comes from the TMDb credit. spelling: TMDb credit under a spelling proper to the character. work: Wikidata names the work, no actor found',
+  `IS_VOICE` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 for a voice role (Wikidata voice actor, or a TMDb credit marked voice)',
+  `CAST_CHARACTER` varchar(600) DEFAULT NULL COMMENT 'The TMDb credit string of that person in that series, when there is one',
   `DELETED` int(5) DEFAULT NULL,
   `DISPLAY_ORDER` int(5) DEFAULT NULL,
   `ID_CREATOR` int(5) DEFAULT NULL,
@@ -7716,6 +7826,7 @@ CREATE TABLE `T_WC_T2S_SERIE_CHARACTER` (
   `TIM_UPDATED` datetime DEFAULT NULL,
   `ID_USER_UPDATED` int(5) DEFAULT NULL,
   PRIMARY KEY (`ID_ROW`),
+  UNIQUE KEY `UK_T2S_SERIE_CHARACTER` (`ID_SERIE`,`ID_CHARACTER`,`ID_PERSON`),
   KEY `ID_SERIE` (`ID_SERIE`),
   KEY `ID_CHARACTER` (`ID_CHARACTER`),
   KEY `DELETED` (`DELETED`),
@@ -7724,7 +7835,11 @@ CREATE TABLE `T_WC_T2S_SERIE_CHARACTER` (
   KEY `ID_CREATOR` (`ID_CREATOR`),
   KEY `ID_USER_UPDATED` (`ID_USER_UPDATED`),
   KEY `TIM_UPDATED` (`TIM_UPDATED`),
-  KEY `DAT_CREAT` (`DAT_CREAT`)
+  KEY `DAT_CREAT` (`DAT_CREAT`),
+  KEY `IDX_T2S_SERIE_CHARACTER_CHARACTER` (`ID_CHARACTER`,`DELETED`,`ID_SERIE`),
+  KEY `IDX_T2S_SERIE_CHARACTER_NAME` (`CHARACTER_NAME`,`ID_SERIE`),
+  KEY `IDX_T2S_SERIE_CHARACTER_PERSON` (`ID_PERSON`,`ID_CHARACTER`),
+  KEY `LINK_SOURCE` (`LINK_SOURCE`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

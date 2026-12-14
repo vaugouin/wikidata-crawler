@@ -4702,6 +4702,38 @@ CREATE TABLE `T_WC_T2S_CHARACTER_ITEM` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `T_WC_T2S_CHARACTER_VERDICT` (
+  `ID_ROW` int(11) NOT NULL AUTO_INCREMENT,
+  `VERDICT_KIND` varchar(10) NOT NULL COMMENT 'fold: is a folded item the same character as the main item. spread: is a credit spelled as a name of the character this character',
+  `SUBJECT_KEY` varchar(400) NOT NULL COMMENT 'fold: <item>><main item>. spread: <CHARACTER_UID>|<movie or serie>|<work id>|<credit key>',
+  `MODEL` varchar(40) NOT NULL COMMENT 'The model that answered: claude-haiku-5-5 for every question, claude-opus-5-5 for the sample that measures agreement',
+  `CHARACTER_UID` varchar(120) DEFAULT NULL COMMENT 'The character asked about (its identity, stable from one night to the next)',
+  `ID_WIKIDATA` varchar(50) DEFAULT NULL COMMENT 'fold: the folded item',
+  `ID_WIKIDATA_MAIN` varchar(50) DEFAULT NULL COMMENT 'fold: the main item it was folded into',
+  `KIND` varchar(5) DEFAULT NULL COMMENT 'spread: movie or serie',
+  `ID_WORK` int(11) DEFAULT NULL COMMENT 'spread: ID_MOVIE or ID_SERIE',
+  `CAST_KEY` varchar(255) DEFAULT NULL COMMENT 'spread: the key of the credit spelling (CAST_CHARACTER_KEY of the cast credits)',
+  `QUESTION_HASH` char(64) NOT NULL COMMENT 'SHA-256 of the prompt version and the facts asked about: a change sends the question again',
+  `PROMPT_VERSION` varchar(20) NOT NULL,
+  `STATUS` varchar(10) NOT NULL DEFAULT 'pending' COMMENT 'pending (sent or to send), done, error (asked again next night)',
+  `ID_BATCH` varchar(100) DEFAULT NULL COMMENT 'The Message Batch the question went in, NULL when not sent yet',
+  `VERDICT` varchar(20) DEFAULT NULL COMMENT 'fold: same, different, unsure. spread: yes, no, unsure',
+  `REASON` varchar(500) DEFAULT NULL COMMENT 'One sentence from the model, or the error',
+  `INPUT_TOKENS` int(11) DEFAULT NULL,
+  `OUTPUT_TOKENS` int(11) DEFAULT NULL,
+  `DELETED` int(5) DEFAULT NULL,
+  `DAT_CREAT` date DEFAULT NULL,
+  `TIM_UPDATED` datetime DEFAULT NULL,
+  PRIMARY KEY (`ID_ROW`),
+  UNIQUE KEY `UK_T2S_CHARACTER_VERDICT` (`VERDICT_KIND`,`SUBJECT_KEY`,`MODEL`),
+  KEY `IDX_VERDICT_STATUS` (`STATUS`,`ID_BATCH`),
+  KEY `IDX_VERDICT_FOLD` (`VERDICT_KIND`,`ID_WIKIDATA`,`ID_WIKIDATA_MAIN`),
+  KEY `IDX_VERDICT_CHARACTER` (`CHARACTER_UID`),
+  KEY `IDX_VERDICT_WORK` (`KIND`,`ID_WORK`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `T_WC_T2S_CLAIM_ATTRIBUTE` (
   `ATTRIBUTE` varchar(40) NOT NULL,
   `VALUE_KIND` varchar(10) DEFAULT NULL,
@@ -9718,6 +9750,8 @@ CREATE TABLE `T_WC_TMDB_KEYWORD` (
   `NAME_WORD_COUNT` int(5) DEFAULT NULL,
   `CLASSIFIER_CATEGORY` varchar(50) DEFAULT NULL,
   `USED_FOR_T2S_TOPIC` int(5) DEFAULT NULL,
+  `TOPIC_DECISION_USAGE` int(11) DEFAULT NULL COMMENT 'movies and series tagged when USED_FOR_T2S_TOPIC was decided (tmdb-movie-preprocess process 81)',
+  `TOPIC_DECISION_SOURCE` varchar(10) DEFAULT NULL COMMENT 'who decided USED_FOR_T2S_TOPIC: march, 81 or human',
   `ID_WIKIDATA` varchar(50) DEFAULT NULL,
   `WIKIDATA_LABEL` varchar(300) DEFAULT NULL,
   `CONFIDENCE` double DEFAULT NULL,

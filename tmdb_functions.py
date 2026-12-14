@@ -1973,6 +1973,40 @@ def f_tmdbmovietosql(lngmovieid):
                 cursor2 = connectioncp.cursor()
                 cursor2.execute(strsqldelete)
                 connectioncp.commit()
+
+            # Origin country (TMDB-CRAWLER-036): the work's own country, a list of codes in
+            # `origin_country`. The production countries also hold every country that helped
+            # finance it (A Separation and Hot Fuzz have FR among theirs), so "French films"
+            # cannot be read from them; the T2S copy is rebuilt by tmdb-movie-preprocess.
+            try:
+                strorigincountryidlist = ""
+                lngorigincountrydisplayorder = 0
+                if isinstance(data.get('origin_country'), list):
+                    for strvalue in data['origin_country']:
+                        if not isinstance(strvalue, str) or len(strvalue) != 2 or not strvalue.isalpha():
+                            continue
+                        strvalue = strvalue.upper()
+                        lngorigincountrydisplayorder = lngorigincountrydisplayorder + 1
+                        if strorigincountryidlist != "":
+                            strorigincountryidlist += ","
+                        strorigincountryidlist += "'" + strvalue + "'"
+                        arrorigincountrycouples = {}
+                        arrorigincountrycouples["ID_MOVIE"] = lngmovieid
+                        arrorigincountrycouples["COUNTRY_CODE"] = strvalue
+                        arrorigincountrycouples["DISPLAY_ORDER"] = lngorigincountrydisplayorder
+                        strsqltablename = "T_WC_TMDB_MOVIE_ORIGIN_COUNTRY"
+                        strsqlupdatecondition = f"ID_MOVIE = {lngmovieid} AND COUNTRY_CODE = '{strvalue}'"
+                        cp.f_sqlupdatearray(strsqltablename, arrorigincountrycouples, strsqlupdatecondition, 1)
+                    # An empty list clears the rows too: TMDb removed the country.
+                    strsqldelete = "DELETE FROM " + strsqlns + "TMDB_MOVIE_ORIGIN_COUNTRY WHERE ID_MOVIE = " + str(lngmovieid)
+                    if strorigincountryidlist != "":
+                        strsqldelete += " AND COUNTRY_CODE NOT IN (" + strorigincountryidlist + ")"
+                    cursor2 = connectioncp.cursor()
+                    cursor2.execute(strsqldelete)
+                    connectioncp.commit()
+            except Exception as e:
+                # The tables come with a migration: before it runs, the crawl goes on without them.
+                print(f"T_WC_TMDB_MOVIE_ORIGIN_COUNTRY not written: {type(e).__name__}: {e}")
             
             strmoviespokenlanguages = ""
             strspokenlanguageidlist = ""
@@ -3108,6 +3142,40 @@ def f_tmdbserietosql(lngserieid):
                 cursor2 = connectioncp.cursor()
                 cursor2.execute(strsqldelete)
                 connectioncp.commit()
+
+            # Origin country (TMDB-CRAWLER-036): the work's own country, a list of codes in
+            # `origin_country`. The production countries also hold every country that helped
+            # finance it (A Separation and Hot Fuzz have FR among theirs), so "French films"
+            # cannot be read from them; the T2S copy is rebuilt by tmdb-movie-preprocess.
+            try:
+                strorigincountryidlist = ""
+                lngorigincountrydisplayorder = 0
+                if isinstance(data.get('origin_country'), list):
+                    for strvalue in data['origin_country']:
+                        if not isinstance(strvalue, str) or len(strvalue) != 2 or not strvalue.isalpha():
+                            continue
+                        strvalue = strvalue.upper()
+                        lngorigincountrydisplayorder = lngorigincountrydisplayorder + 1
+                        if strorigincountryidlist != "":
+                            strorigincountryidlist += ","
+                        strorigincountryidlist += "'" + strvalue + "'"
+                        arrorigincountrycouples = {}
+                        arrorigincountrycouples["ID_SERIE"] = lngserieid
+                        arrorigincountrycouples["COUNTRY_CODE"] = strvalue
+                        arrorigincountrycouples["DISPLAY_ORDER"] = lngorigincountrydisplayorder
+                        strsqltablename = "T_WC_TMDB_SERIE_ORIGIN_COUNTRY"
+                        strsqlupdatecondition = f"ID_SERIE = {lngserieid} AND COUNTRY_CODE = '{strvalue}'"
+                        cp.f_sqlupdatearray(strsqltablename, arrorigincountrycouples, strsqlupdatecondition, 1)
+                    # An empty list clears the rows too: TMDb removed the country.
+                    strsqldelete = "DELETE FROM " + strsqlns + "TMDB_SERIE_ORIGIN_COUNTRY WHERE ID_SERIE = " + str(lngserieid)
+                    if strorigincountryidlist != "":
+                        strsqldelete += " AND COUNTRY_CODE NOT IN (" + strorigincountryidlist + ")"
+                    cursor2 = connectioncp.cursor()
+                    cursor2.execute(strsqldelete)
+                    connectioncp.commit()
+            except Exception as e:
+                # The tables come with a migration: before it runs, the crawl goes on without them.
+                print(f"T_WC_TMDB_SERIE_ORIGIN_COUNTRY not written: {type(e).__name__}: {e}")
             
             # Process spoken languages
             strseriespokenlanguages = ""

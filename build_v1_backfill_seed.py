@@ -111,6 +111,14 @@ DEFAULT_MIN_SEED_IDS = 100_000
 # (check-songs-wikidata-coverage-20261201.txt, wikipedia-crawler). La passe item_cache leur donne
 # leur P31, qui separe chansons, singles, albums et groupes ; les personnes, films et series sont
 # exclus, ils ont leurs propres tables et une ligne ITEM en doublon n'y servirait a rien.
+#
+# Plus les lieux principaux des scenarios IMSDb (LLM-TASKS-017, 2026-12-16) : le lieu ou se
+# passe l'essentiel d'un film, lu dans son scenario, puis rattache a un element Wikidata par un
+# juge (110 lieux, imsdb-scripts-to-tmdb, script_settings_wikidata.py). Aucun film de Wikidata ne
+# les cite par P840 ou P915, pass2 ne les voit donc pas, et le processus 72 de tmdb-movie-preprocess
+# ne peut en faire un lieu T2S que si la passe item_cache leur donne leurs libelles et leur P31.
+# Les lieux deja rattaches par nom sont deja dans ITEM ; l'union les laisse sans effet. La source
+# est une table stable, pas une difference : elle ne s'auto-efface pas.
 SEED_SQL = """
 SELECT ID_WIKIDATA
 FROM   T_WC_WIKIDATA_ITEM_V1
@@ -133,6 +141,11 @@ WHERE  COALESCE(s.DELETED, 0) = 0 AND s.ITEM_TYPE IN ('movie', 'serie') AND s.LA
   AND  NOT EXISTS (SELECT 1 FROM T_WC_WIKIDATA_PERSON x WHERE x.ID_WIKIDATA = l.TARGET_ID_WIKIDATA)
   AND  NOT EXISTS (SELECT 1 FROM T_WC_WIKIDATA_MOVIE  x WHERE x.ID_WIKIDATA = l.TARGET_ID_WIKIDATA)
   AND  NOT EXISTS (SELECT 1 FROM T_WC_WIKIDATA_SERIE  x WHERE x.ID_WIKIDATA = l.TARGET_ID_WIKIDATA)
+UNION
+SELECT DISTINCT p.LOCATION_ID_WIKIDATA
+FROM   T_WC_IMSDB_SCRIPT_PLACE p
+WHERE  COALESCE(p.DELETED, 0) = 0 AND p.PLACE_SCOPE = 'main'
+  AND  p.LOCATION_ID_WIKIDATA LIKE 'Q%'
 """
 
 # La mesure. Jumelle de doc/sql/wikidata-v1-backfill-target-set.sql, qui est la version

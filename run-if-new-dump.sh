@@ -193,16 +193,23 @@ docker build -q -t "$IMAGE" . >/dev/null || { echo "ERREUR : construction de l'i
 
 # --------------------------------------------------------------------------
 # PURGE APRES SUCCES (WIKIDATA-CRAWLER-030, decision de Philippe du 2026-10-24).
-# Un run reussi et sauvegarde n'a plus besoin de ses fichiers de travail : le
+# Un run reussi n'a plus besoin de ses fichiers de travail : le
 # dump (environ 100 Go) et les sorties des passes pesaient environ 130 Go sur le
 # disque de 630 Go, a cote d'une base de 331 Go, et ont contribue a le remplir
 # le 2026-10-20 (incident-2026-10-20-mariadb-disk-full.md, Nestor).
 #
-# Trois conditions, toutes necessaires :
+# Deux conditions, toutes deux necessaires :
 #   1. la sentinelle porte SUCCESS ;
-#   2. son lot est celui que backup-after-run.sh a marque comme sauvegarde, donc
-#      la base est deja copiee ;
-#   3. il reste autre chose que la sentinelle sur le volume.
+#   2. il reste autre chose que la sentinelle sur le volume.
+# DEPUIS LE 2026-12-18 (decision de Philippe), plus d'attente de la sauvegarde.
+# Jusque-la, la purge attendait que backup-after-run.sh ait marque le lot comme
+# sauvegarde. Mais depuis le 2026-12-13 cette sauvegarde est celle de fin de
+# chaine (tools/pv8-refresh-export.sh), qui a besoin d'environ 60 Go libres :
+# le 2026-12-18, disque a 97 % (20 Go libres), l'export echouait faute de place
+# pendant que ces 130 Go attendaient l'export pour partir. Les fichiers de
+# travail ne servent pas a la sauvegarde (elle copie la base, et exclut STG_%) ;
+# ils ne serviraient qu'a rejouer les etapes 108 a 115 si la base etait perdue
+# avant l'export, et ce cas se paie desormais d'un run complet.
 # La sentinelle est gardee : backup-after-run.sh la relit a chaque passage. Le
 # guetteur ci-dessous n'a pas besoin du dump : il compare a la variable serveur
 # strwikidatacrawlerdumpsize, ecrite par l'etape 101 de chaque run.
@@ -211,18 +218,16 @@ docker build -q -t "$IMAGE" . >/dev/null || { echo "ERREUR : construction de l'i
 # item_cache appartiennent a root.
 # --------------------------------------------------------------------------
 SENTINELLE_RUN="$SHARED/last_successful_run.json"
-MARQUEUR_SAUVEGARDE="$STACK/.last-backup-batch"
-if [ -f "$SENTINELLE_RUN" ] && [ -f "$MARQUEUR_SAUVEGARDE" ]; then
+if [ -f "$SENTINELLE_RUN" ]; then
   STATUT_RUN=$(sed -nE 's/.*"status"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$SENTINELLE_RUN")
   LOT_RUN=$(sed -nE 's/.*"import_batch_id"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$SENTINELLE_RUN")
-  LOT_SAUVEGARDE=$(cat "$MARQUEUR_SAUVEGARDE" 2>/dev/null)
   RESTE_TRAVAIL=$(ls -A "$SHARED" 2>/dev/null | grep -vx 'last_successful_run.json' | wc -l)
-  if [ "$STATUT_RUN" = "SUCCESS" ] && [ -n "$LOT_RUN" ] && [ "$LOT_RUN" = "$LOT_SAUVEGARDE" ] && [ "$RESTE_TRAVAIL" -gt 0 ]; then
+  if [ "$STATUT_RUN" = "SUCCESS" ] && [ -n "$LOT_RUN" ] && [ "$RESTE_TRAVAIL" -gt 0 ]; then
     if [ "$DRY_RUN" = "1" ]; then
-      echo "--dry-run : le lot $LOT_RUN est reussi et sauvegarde, j'effacerais ses fichiers de travail :"
+      echo "--dry-run : le lot $LOT_RUN est reussi, j'effacerais ses fichiers de travail :"
       ls -la "$SHARED" 2>/dev/null | tail -n +2 | sed 's/^/    /'
     else
-      echo "Lot $LOT_RUN reussi et sauvegarde : effacement du dump et des sorties des passes ..."
+      echo "Lot $LOT_RUN reussi : effacement du dump et des sorties des passes ..."
       df -h "$SHARED" | tail -1 | sed 's/^/  avant : /'
       docker run --rm -v "$SHARED":/shared --entrypoint find "$IMAGE" /shared -mindepth 1 \
         ! -path /shared/last_successful_run.json -delete \
@@ -237,7 +242,7 @@ if [ -f "$SENTINELLE_RUN" ] && [ -f "$MARQUEUR_SAUVEGARDE" ]; then
   # le detail est dans truncate_staging.py. Le marqueur evite une connexion a la
   # base a chaque passage horaire une fois le vidage fait.
   MARQUEUR_STAGING="$STACK/.last-staging-truncate-batch"
-  if [ "$STATUT_RUN" = "SUCCESS" ] && [ -n "$LOT_RUN" ] && [ "$LOT_RUN" = "$LOT_SAUVEGARDE" ] \
+  if [ "$STATUT_RUN" = "SUCCESS" ] && [ -n "$LOT_RUN" ] \
      && [ "$(cat "$MARQUEUR_STAGING" 2>/dev/null)" != "$LOT_RUN" ]; then
     if [ "$DRY_RUN" = "1" ]; then
       docker run --rm --network=host --env-file .env \

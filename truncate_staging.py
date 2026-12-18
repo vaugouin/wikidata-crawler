@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vide les tables STG_* apres un run reussi et sauvegarde (WIKIDATA-CRAWLER-030).
+"""Vide les tables STG_* apres un run reussi (WIKIDATA-CRAWLER-030).
 
 POURQUOI. Apres l'etape 115, le staging garde le lot qui vient d'etre charge :
 plus de 100 M lignes que plus rien ne lit. Le front ne le lit pas, la sauvegarde
@@ -16,8 +16,11 @@ le run suivant ne porte plus deux lots dans le staging, mais un seul.
 TROIS GARDES, toutes necessaires :
   1. le lot passe en argument est charge dans T_WC_WIKIDATA_STATEMENT ;
   2. aucune ligne de staging ne porte un lot plus recent (un run en cours) ;
-  3. le lot est celui de la sentinelle et de la sauvegarde, ce que
-     run-if-new-dump.sh verifie avant d'appeler ce script.
+  3. le lot est celui de la sentinelle, a l'etat SUCCESS, ce que
+     run-if-new-dump.sh verifie avant d'appeler ce script. Jusqu'au 2026-12-18 il
+     fallait aussi que le lot soit sauvegarde ; la sauvegarde de fin de chaine
+     exclut STG_% et ne gagne rien a cette attente, alors que la place rendue
+     peut lui manquer (disque a 97 % ce jour-la).
 
 USAGE
     python truncate_staging.py --batch <IMPORT_BATCH_ID>            # vide
@@ -50,7 +53,7 @@ def scalar(cursor, sql: str, args: tuple = ()) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--batch", required=True, help="IMPORT_BATCH_ID du run reussi et sauvegarde")
+    parser.add_argument("--batch", required=True, help="IMPORT_BATCH_ID du run reussi")
     parser.add_argument("--dry-run", action="store_true", help="dire ce qui serait vide, sans rien vider")
     args = parser.parse_args()
     batch = args.batch.strip()

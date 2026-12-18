@@ -13,8 +13,9 @@
 #
 # Ce que fait donc le passage normal : si pv8-refresh/ready.json nomme le lot de
 # la sentinelle, la sauvegarde de fin de chaine existe ; le script ecrit alors le
-# marqueur (qui autorise la purge des fichiers de travail dans
-# run-if-new-dump.sh), affiche les commandes a lancer ensuite et previent sur
+# marqueur (qui retient run-if-new-dump.sh de refaire un dump de secours avant
+# le run suivant ; il n'autorise plus la purge des fichiers de travail, faite des
+# le succes du run depuis le 2026-12-18), affiche les commandes a lancer ensuite et previent sur
 # Discord. Sinon il attend, sans rien faire.
 #
 # LE FILET, --dump : l'ancien comportement, un dump complet tout de suite.
